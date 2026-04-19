@@ -1,0 +1,71 @@
+{
+  "entities": {
+    "Election": {
+      "title": "Election",
+      "description": "Represents an active or past election",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "The title of the election" },
+        "category": { "type": "string", "description": "Category like Corporate, Government, etc" },
+        "endDate": { "type": "string", "format": "date-time", "description": "When the election ends" },
+        "status": { "type": "string", "enum": ["Live", "Closed", "Draft"], "description": "Current status" },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "role": { "type": "string" },
+              "imageUrl": { "type": "string" },
+              "voteCount": { "type": "number" }
+            }
+          }
+        },
+        "createdBy": { "type": "string", "description": "UID of the admin who created it" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "endDate", "status", "createdBy"]
+    },
+    "Vote": {
+      "title": "Vote",
+      "description": "A single vote cast by a user",
+      "type": "object",
+      "properties": {
+        "electionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "candidateId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "hash": { "type": "string", "description": "Simulated blockchain hash" }
+      },
+      "required": ["electionId", "userId", "candidateId", "timestamp"]
+    },
+    "User": {
+      "title": "User",
+      "description": "User profile data",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "avatar": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "verified": { "type": "boolean" }
+      },
+      "required": ["name", "email", "role"]
+    }
+  },
+  "firestore": {
+    "/elections/{electionId}": {
+      "schema": "Election",
+      "description": "Main collection for all elections"
+    },
+    "/votes/{voteId}": {
+      "schema": "Vote",
+      "description": "Collection tracks every unique vote (enforces 1-vote-per-user-per-election in rules)"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profile store"
+    }
+  }
+}

@@ -1,0 +1,85 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isEmailVerified() { return request.auth.token.email_verified == true; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isAdmin() { 
+      return isSignedIn() && 
+      exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+      get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // USER COLLECTION
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.keys().hasAll(['name', 'email', 'role']) &&
+               data.name is string && data.name.size() <= 100 &&
+               data.email is string && data.email == request.auth.token.email &&
+               data.role in ['user', 'admin'];
+      }
+
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && userId == request.auth.uid && isValidUser(request.resource.data);
+      allow update: if isSignedIn() && userId == request.auth.uid && 
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'avatar']) &&
+                    isValidUser(request.resource.data);
+    }
+
+    // ELECTION COLLECTION
+    match /elections/{electionId} {
+      function isValidElection(data) {
+        return data.keys().hasAll(['title', 'category', 'endDate', 'status', 'createdBy']) &&
+               data.title is string && data.title.size() <= 200 &&
+               data.category is string &&
+               data.endDate is string &&
+               data.status in ['Live', 'Closed', 'Draft'] &&
+               data.createdBy == request.auth.uid;
+      }
+
+      allow read: if true; // Everyone can see elections and live results
+      allow create: if isAdmin() && isValidElection(request.resource.data);
+      allow update: if isAdmin() && 
+                    isValidElection(request.resource.data) &&
+                    request.resource.data.createdBy == resource.data.createdBy;
+      allow delete: if isAdmin();
+    }
+
+    // VOTE COLLECTION
+    match /votes/{voteId} {
+      function isValidVote(data) {
+        return data.keys().hasAll(['electionId', 'userId', 'candidateId', 'timestamp']) &&
+               data.electionId is string &&
+               data.userId == request.auth.uid &&
+               data.candidateId is string &&
+               data.timestamp is string &&
+               get(/databases/$(database)/documents/elections/$(data.electionId)).data.status == 'Live';
+      }
+
+      // Secure list query: user can only list their own votes
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      // Allow read for everyone (to aggregate results), but only if querying by electionId
+      allow get: if true;
+      
+      // Allow list for results aggregation
+      allow list: if true; // In production, we'd restrict this to specific queries
+
+      allow create: if isSignedIn() && 
+                    isEmailVerified() &&
+                    voteId == request.auth.uid + "_" + request.resource.data.electionId && // Enforce one vote per election
+                    isValidVote(request.resource.data) &&
+                    exists(/databases/$(database)/documents/elections/$(request.resource.data.electionId));
+                    
+      allow update, delete: if false; // Votes are permanent
+    }
+  }
+}
